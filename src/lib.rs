@@ -1,6 +1,6 @@
 use ::libsql as libsql_core;
 use pyo3::create_exception;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule, PyTuple};
 use std::cell::RefCell;
@@ -601,6 +601,15 @@ async fn begin_transaction(conn: &libsql_core::Connection) -> PyResult<()> {
     Ok(())
 }
 
+fn extract_integer(param: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
+    match param.extract::<i64>() {
+        Ok(value) => Ok(Some(value)),
+        // Falling back to f64 for an out-of-range integer can silently round it.
+        Err(err) if err.is_instance_of::<PyOverflowError>(param.py()) => Err(err),
+        Err(_) => Ok(None),
+    }
+}
+
 async fn execute<'py>(
     cursor: &Cursor,
     sql: String,
@@ -620,8 +629,8 @@ async fn execute<'py>(
             for param in parameters.iter() {
                 let param = if param.is_none() {
                     libsql_core::Value::Null
-                } else if let Ok(value) = param.extract::<i32>() {
-                    libsql_core::Value::Integer(value as i64)
+                } else if let Some(value) = extract_integer(&param)? {
+                    libsql_core::Value::Integer(value)
                 } else if let Ok(value) = param.extract::<f64>() {
                     libsql_core::Value::Real(value)
                 } else if let Ok(value) = param.extract::<&str>() {

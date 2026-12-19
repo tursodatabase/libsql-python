@@ -340,6 +340,23 @@ def test_int64(provider):
 
 
 @pytest.mark.parametrize("provider", ["libsql", "sqlite"])
+def test_int64_parameters(provider):
+    conn = connect(provider, ":memory:")
+    values = [-(2**63), -(2**53 + 1), 2**31, 2**53 + 1, 2**63 - 1]
+    for value in values:
+        row = conn.execute("SELECT ?, typeof(?)", (value, value)).fetchone()
+        assert row == (value, "integer")
+
+
+@pytest.mark.parametrize("provider", ["libsql", "sqlite"])
+@pytest.mark.parametrize("value", [-(2**63) - 1, 2**63])
+def test_int64_parameter_overflow(provider, value):
+    conn = connect(provider, ":memory:")
+    with pytest.raises(OverflowError):
+        conn.execute("SELECT ?", (value,))
+
+
+@pytest.mark.parametrize("provider", ["libsql", "sqlite"])
 def test_context_manager_commit(provider):
     """Test that context manager commits on clean exit"""
     conn = connect(provider, ":memory:")
